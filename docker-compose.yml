@@ -1,0 +1,21 @@
+services:
+  bot:
+    build: .
+    container_name: avito-ai-host
+    env_file:
+      - .env
+    volumes:
+      - ./config.yaml:/app/config.yaml
+      - ./data:/app/data
+      - ./logs:/app/logs
+    environment:
+      TZ: Europe/Moscow
+      BOT_PROXY: socks5://vpn:1080
+    networks:
+      - vpn-network
+    restart: unless-stopped
+
+networks:
+  vpn-network:
+    external: true
+    name: ${VPN_NETWORK:?Set VPN_NETWORK in .env}

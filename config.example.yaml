@@ -1,0 +1,94 @@
+app_name: "AvitoAIHost"
+bot_key: ""                        # Токен Telegram-бота (или env TELEGRAM_BOT_TOKEN)
+bot_proxy: "socks5://vpn:1080"     # Прокси контейнера amnezia-socks5-proxy (для Telegram и Gemini)
+owner_chat_id: 123456789           # Ваш Telegram chat_id (бот отвечает только вам)
+
+log_config:
+  folder: "logs"
+  level: "debug"                   # debug | info | warn | error
+  console: true
+  file: true
+
+avito:
+  base_url: "https://api.avito.ru"
+  client_id: ""                    # Или env AVITO_CLIENT_ID
+  client_secret: ""                # Или env AVITO_CLIENT_SECRET
+  user_id: 0                       # Ваш Avito User ID (чтобы игнорировать свои исходящие)
+  poll_interval: "15s"             # Интервал опроса чатов Авито
+  dry_run: true                    # true: не отправляет сообщения гостям на Авито (безопасный тест)
+
+gemini:
+  api_key: ""                      # Или env GEMINI_API_KEY
+  model: "gemini-2.5-flash"
+
+tuya:
+  base_url: "https://openapi.tuyaeu.com" # Central Europe Data Center (для РФ/Европы)
+  client_id: ""                          # Или env TUYA_CLIENT_ID
+  client_secret: ""                      # Или env TUYA_CLIENT_SECRET
+  device_id: ""                          # Или env TUYA_DEVICE_ID
+  password_mode: "online"                # online (/temp-password) | offline (/offline-temp-password)
+  auto_issue: false                      # false: только по кнопке в TG (true на будущее)
+  use_proxy: false                       # true: пустить Tuya через BOT_PROXY
+
+storage:
+  state_file: "data/state.json"    # Активные сессии, dedup ID и связка TG <-> Авито
+  dedup_ttl: "168h"                # Хранить ID обработанных сообщений 7 дней
+
+apartment:
+  title: "1-к. квартира, 36 м², 1 кровать"
+  address: "[Укажите точный адрес: город, улица, дом, подъезд, этаж, квартира]"
+  intercom_code: "[Код домофона]"
+  payment_details: "[Банк, получатель, номер телефона для перевода]"
+  deposit_rub: 1000
+  min_age: 23
+  max_adults: 2
+  max_children: 1
+  check_in: "14:00"
+  check_out: "12:00"
+  same_day_cutoff: "20:00"
+  pets_allowed: true
+  smoking_policy: "В квартире строго запрещено, можно только на балконе"
+  parties_allowed: false
+  reporting_docs: false
+
+templates:
+  before_accept: |
+    Здравствуйте и добро пожаловать! Спасибо, что выбрали нас 😊
+    Мы очень рады принять вас в нашей квартире и хотим, чтобы всё прошло комфортно и спокойно.
+
+    Время заезда и выезда:
+    • Заезд: с 14:00
+    • Выезд: до 12:00
+    • Заселение бесконтактное.
+
+    Оплата и депозит:
+    • Оплата проживания и страховой депозит принимаются до заселения или максимум до 22:00.
+    • Страховой депозит — 1000 ₽, возвращается при выезде после проверки квартиры.
+
+    Для бронирования, пожалуйста, укажите:
+    • Ваши ФИО
+    • Возраст
+    • Предполагаемое время заезда
+    Также потребуется фото паспорта для подтверждения брони (часть данных можно прикрыть пальцем).
+
+    Если есть вопросы — с радостью отвечу заранее!
+  after_accept: |
+    Заявку принял. Пожалуйста, оплатите бронирование на Авито, после этого сможем продолжить общение.
+  after_avito_payment: |
+    Спасибо за оплату на Авито!
+    Пожалуйста, пришлите фото разворота паспорта (часть данных можно прикрыть пальцем) и переведите остаток оплаты + страховой залог {{.DepositRub}} ₽ по реквизитам:
+    {{.PaymentDetails}}
+
+    После перевода пришлите, пожалуйста, чек — и я сразу отправлю инструкцию по заселению.
+  checkin_with_pin: |
+    Всё готово к вашему заселению!
+    Адрес: {{.Address}}
+    Код домофона: {{.IntercomCode}}
+    Ваш индивидуальный PIN-код для умного замка: {{.PIN}}
+    Код действует с {{.CheckIn}} дня заезда до {{.CheckOut}} дня выезда.
+
+    При выезде, пожалуйста, оставьте ключи внутри квартиры и просто захлопните дверь. Хорошего отдыха!
+  deposit_refund_request: |
+    Добрый день. Напишите, куда вернуть залог. Номер телефона и банк.
+  review_request: |
+    Спасибо Вам, хорошего дня. Если не сложно, напишите честный отзыв.
