@@ -118,6 +118,7 @@ func resolveConfigPath(fileName string) string {
 func defaultConfig() *AppConfig {
 	return &AppConfig{
 		AppName:  "AvitoAIHost",
+		BotKey:   "${TELEGRAM_BOT_TOKEN}",
 		BotProxy: "socks5://vpn:1080",
 		LogConfig: LogConfig{
 			Folder:  "logs",
@@ -127,14 +128,20 @@ func defaultConfig() *AppConfig {
 		},
 		Avito: AvitoConfig{
 			BaseURL:      "https://api.avito.ru",
+			ClientID:     "${AVITO_CLIENT_ID}",
+			ClientSecret: "${AVITO_CLIENT_SECRET}",
 			PollInterval: "15s",
 			DryRun:       true,
 		},
 		Gemini: GeminiConfig{
-			Model: "gemini-2.5-flash",
+			APIKey: "${GEMINI_API_KEY}",
+			Model:  "gemini-2.5-flash",
 		},
 		Tuya: TuyaConfig{
 			BaseURL:      "https://openapi.tuyaeu.com",
+			ClientID:     "${TUYA_CLIENT_ID}",
+			ClientSecret: "${TUYA_CLIENT_SECRET}",
+			DeviceID:     "${TUYA_DEVICE_ID}",
 			PasswordMode: "online",
 			AutoIssue:    false,
 			UseProxy:     false,
@@ -183,6 +190,7 @@ func Load(fileName string) (*AppConfig, error) {
 		if saveErr := Save(configFile, defCfg); saveErr != nil {
 			return nil, fmt.Errorf("create default config %s: %w", configFile, saveErr)
 		}
+		resolveEnvReferences(defCfg)
 		applyEnvOverrides(defCfg)
 		return defCfg, nil
 	}
@@ -191,9 +199,61 @@ func Load(fileName string) (*AppConfig, error) {
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse yaml %s: %w", configFile, err)
 	}
+	if addErr := addMissingEnvReferences(configFile, cfg); addErr != nil {
+		return nil, fmt.Errorf("add environment references to config %s: %w", configFile, addErr)
+	}
 
+	resolveEnvReferences(cfg)
 	applyEnvOverrides(cfg)
 	return cfg, nil
+}
+
+// addMissingEnvReferences migrates older generated configs that stored credentials as empty strings.
+func addMissingEnvReferences(configFile string, cfg *AppConfig) error {
+	changed := false
+	if cfg.BotKey == "" {
+		cfg.BotKey = "${TELEGRAM_BOT_TOKEN}"
+		changed = true
+	}
+	if cfg.Avito.ClientID == "" {
+		cfg.Avito.ClientID = "${AVITO_CLIENT_ID}"
+		changed = true
+	}
+	if cfg.Avito.ClientSecret == "" {
+		cfg.Avito.ClientSecret = "${AVITO_CLIENT_SECRET}"
+		changed = true
+	}
+	if cfg.Gemini.APIKey == "" {
+		cfg.Gemini.APIKey = "${GEMINI_API_KEY}"
+		changed = true
+	}
+	if cfg.Tuya.ClientID == "" {
+		cfg.Tuya.ClientID = "${TUYA_CLIENT_ID}"
+		changed = true
+	}
+	if cfg.Tuya.ClientSecret == "" {
+		cfg.Tuya.ClientSecret = "${TUYA_CLIENT_SECRET}"
+		changed = true
+	}
+	if cfg.Tuya.DeviceID == "" {
+		cfg.Tuya.DeviceID = "${TUYA_DEVICE_ID}"
+		changed = true
+	}
+	if changed {
+		return Save(configFile, cfg)
+	}
+	return nil
+}
+
+// resolveEnvReferences expands environment placeholders in credential fields only.
+func resolveEnvReferences(cfg *AppConfig) {
+	cfg.BotKey = os.ExpandEnv(cfg.BotKey)
+	cfg.Avito.ClientID = os.ExpandEnv(cfg.Avito.ClientID)
+	cfg.Avito.ClientSecret = os.ExpandEnv(cfg.Avito.ClientSecret)
+	cfg.Gemini.APIKey = os.ExpandEnv(cfg.Gemini.APIKey)
+	cfg.Tuya.ClientID = os.ExpandEnv(cfg.Tuya.ClientID)
+	cfg.Tuya.ClientSecret = os.ExpandEnv(cfg.Tuya.ClientSecret)
+	cfg.Tuya.DeviceID = os.ExpandEnv(cfg.Tuya.DeviceID)
 }
 
 func Save(filePath string, cfg *AppConfig) error {

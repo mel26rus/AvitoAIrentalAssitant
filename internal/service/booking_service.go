@@ -62,12 +62,13 @@ type OwnerNotifier interface {
 }
 
 type BookingService struct {
-	cfg      *config.AppConfig
-	store    SessionStore
-	avito    AvitoClient
-	ai       AIClient
-	lock     SmartLockClient
-	notifier OwnerNotifier
+	cfg       *config.AppConfig
+	startedAt time.Time
+	store     SessionStore
+	avito     AvitoClient
+	ai        AIClient
+	lock      SmartLockClient
+	notifier  OwnerNotifier
 }
 
 func NewBookingService(
@@ -79,12 +80,13 @@ func NewBookingService(
 	notifier OwnerNotifier,
 ) *BookingService {
 	return &BookingService{
-		cfg:      cfg,
-		store:    store,
-		avito:    avito,
-		ai:       ai,
-		lock:     lock,
-		notifier: notifier,
+		cfg:       cfg,
+		startedAt: time.Now(),
+		store:     store,
+		avito:     avito,
+		ai:        ai,
+		lock:      lock,
+		notifier:  notifier,
 	}
 }
 
@@ -103,11 +105,21 @@ func (s *BookingService) PollAndProcess(ctx context.Context) error {
 		if len(messages) == 0 {
 			continue
 		}
-		start := len(messages) - 1
-		if sess, exists := s.store.GetSession(ch.ID); exists && sess.LastMessageID != "" {
+		start := 0
+		sess, hasSession := s.store.GetSession(ch.ID)
+		cutoff := s.startedAt.Truncate(time.Second)
+		if hasSession && sess.LastMessageID != "" {
+			start = len(messages) - 1
 			for i := range messages {
 				if messages[i].ID == sess.LastMessageID {
 					start = i + 1
+					break
+				}
+			}
+		} else {
+			for i := range messages {
+				if !messages[i].CreatedAt.IsZero() && !messages[i].CreatedAt.Before(cutoff) {
+					start = i
 					break
 				}
 			}
@@ -115,6 +127,14 @@ func (s *BookingService) PollAndProcess(ctx context.Context) error {
 		for i := start; i < len(messages); i++ {
 			msg := messages[i]
 			if msg.ID == "" || s.store.IsProcessed(msg.ID) {
+				continue
+			}
+			// Не считаем старые переписки заявками: обрабатываем только сообщения,
+			// созданные после запуска сервиса. API Авито отдаёт время с точностью до секунды.
+			if msg.CreatedAt.IsZero() || msg.CreatedAt.Before(cutoff) {
+				if err := s.store.MarkProcessed(msg.ID); err != nil {
+					slog.Error("mark pre-start event processed", "msg_id", msg.ID, "error", err)
+				}
 				continue
 			}
 			if msg.AuthorID == s.cfg.Avito.UserID || msg.Direction == "out" {

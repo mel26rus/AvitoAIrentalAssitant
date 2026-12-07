@@ -1,7 +1,7 @@
 app_name: "AvitoAIHost"
-bot_key: ""                        # Токен Telegram-бота (или env TELEGRAM_BOT_TOKEN)
+bot_key: "${TELEGRAM_BOT_TOKEN}"  # Секрет хранится только в .env
 bot_proxy: "socks5://vpn:1080"     # Прокси контейнера amnezia-socks5-proxy (для Telegram и Gemini)
-owner_chat_id: 123456789           # Ваш Telegram chat_id (бот отвечает только вам)
+owner_chat_id: 0                   # Укажите TELEGRAM_OWNER_CHAT_ID в .env
 
 log_config:
   folder: "logs"
@@ -11,21 +11,21 @@ log_config:
 
 avito:
   base_url: "https://api.avito.ru"
-  client_id: ""                    # Или env AVITO_CLIENT_ID
-  client_secret: ""                # Или env AVITO_CLIENT_SECRET
+  client_id: "${AVITO_CLIENT_ID}" # Секрет хранится только в .env
+  client_secret: "${AVITO_CLIENT_SECRET}"
   user_id: 0                       # Ваш Avito User ID (чтобы игнорировать свои исходящие)
   poll_interval: "15s"             # Интервал опроса чатов Авито
   dry_run: true                    # true: не отправляет сообщения гостям на Авито (безопасный тест)
 
 gemini:
-  api_key: ""                      # Или env GEMINI_API_KEY
+  api_key: "${GEMINI_API_KEY}"    # Секрет хранится только в .env
   model: "gemini-2.5-flash"
 
 tuya:
   base_url: "https://openapi.tuyaeu.com" # Central Europe Data Center (для РФ/Европы)
-  client_id: ""                          # Или env TUYA_CLIENT_ID
-  client_secret: ""                      # Или env TUYA_CLIENT_SECRET
-  device_id: ""                          # Или env TUYA_DEVICE_ID
+  client_id: "${TUYA_CLIENT_ID}"         # Секреты хранятся только в .env
+  client_secret: "${TUYA_CLIENT_SECRET}"
+  device_id: "${TUYA_DEVICE_ID}"
   password_mode: "online"                # Приложение выдаёт только online PIN-коды
   auto_issue: false                      # false: только по кнопке в TG (true на будущее)
   use_proxy: false                       # true: пустить Tuya через BOT_PROXY
