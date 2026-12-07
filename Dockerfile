@@ -37,5 +37,4 @@ COPY --from=builder /src/avito-ai-host .
 
 RUN mkdir -p /app/logs /app/data
 
-ENTRYPOINT ["./avito-ai-host"]
-CMD ["-config", "/app/config.yaml"]
+ENTRYPOINT ["/bin/sh", "-c", "ln -sfn /app/config-data/config.yaml /app/config.yaml && exec ./avito-ai-host -config /app/config.yaml"]

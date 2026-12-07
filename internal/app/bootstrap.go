@@ -67,7 +67,6 @@ func (a *App) Boot(ctx context.Context) error {
 		a.Config.Tuya.ClientID,
 		a.Config.Tuya.ClientSecret,
 		a.Config.Tuya.DeviceID,
-		a.Config.Tuya.PasswordMode,
 		tuyaHTTP,
 	)
 

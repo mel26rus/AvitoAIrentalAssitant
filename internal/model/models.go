@@ -4,27 +4,35 @@ import "time"
 
 // Session хранит состояние активного диалога по бронированию в state.json.
 type Session struct {
-	ChatID          string    `json:"chat_id"`
-	GuestName       string    `json:"guest_name"`
-	GuestHasRatings bool      `json:"guest_has_ratings"`
-	GuestAge        int       `json:"guest_age,omitempty"`
-	ArrivalTime     string    `json:"arrival_time,omitempty"`
-	CheckInAt       time.Time `json:"check_in_at,omitempty"`
-	CheckOutAt      time.Time `json:"check_out_at,omitempty"`
-	TuyaPasswordID  int64     `json:"tuya_password_id,omitempty"`
-	ActivePIN       string    `json:"active_pin,omitempty"`
-	State           string    `json:"state"`
-	LastMessageID   string    `json:"last_message_id,omitempty"`
-	OwnerMessageID  int       `json:"owner_message_id,omitempty"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ChatID            string    `json:"chat_id"`
+	GuestName         string    `json:"guest_name"`
+	GuestHasRatings   bool      `json:"guest_has_ratings"`
+	GuestRating       string    `json:"guest_rating,omitempty"`
+	GuestReviewCount  int       `json:"guest_review_count,omitempty"`
+	GuestRatingsKnown bool      `json:"guest_ratings_known,omitempty"`
+	GuestAge          int       `json:"guest_age,omitempty"`
+	ArrivalTime       string    `json:"arrival_time,omitempty"`
+	CheckInAt         time.Time `json:"check_in_at,omitempty"`
+	CheckOutAt        time.Time `json:"check_out_at,omitempty"`
+	TuyaPasswordID    int64     `json:"tuya_password_id,omitempty"`
+	TuyaPasswordMode  string    `json:"tuya_password_mode,omitempty"`
+	ActivePIN         string    `json:"active_pin,omitempty"`
+	State             string    `json:"state"`
+	LastMessageID     string    `json:"last_message_id,omitempty"`
+	OwnerMessageID    int       `json:"owner_message_id,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 // AvitoChat представляет чат из Avito Messenger API.
 type AvitoChat struct {
-	ID          string
-	GuestName   string
-	GuestID     int64
-	LastMessage *AvitoMessage
+	ID                string
+	GuestName         string
+	GuestID           int64
+	GuestRating       string
+	GuestReviewCount  int
+	GuestRatingsKnown bool
+	LastMessage       *AvitoMessage
+	Messages          []AvitoMessage
 }
 
 // AvitoMessage представляет отдельное сообщение в чате Авито.

@@ -3,7 +3,9 @@ package flow
 import (
 	"context"
 	"fmt"
+	"html"
 	"strings"
+	"time"
 
 	"avito-ai-host/internal/service"
 	"avito-ai-host/internal/userstate"
@@ -39,12 +41,12 @@ func (f *MainFlow) HandleOwnerMessage(ctx context.Context, text string, replyToM
 			if err := f.bookingService.SendPINToGuest(ctx, sess.ChatID, text); err != nil {
 				return Response{}, fmt.Errorf("send pin: %w", err)
 			}
-			return Response{Text: fmt.Sprintf("Инструкция с PIN-кодом отправлена гостю <b>%s</b>.", sess.GuestName)}, nil
+			return Response{Text: fmt.Sprintf("Инструкция с PIN-кодом отправлена гостю <b>%s</b>.", html.EscapeString(sess.GuestName))}, nil
 		}
 		if err := f.bookingService.SendManualReply(ctx, sess.ChatID, text); err != nil {
 			return Response{}, fmt.Errorf("send manual reply: %w", err)
 		}
-		return Response{Text: fmt.Sprintf("Сообщение отправлено гостю <b>%s</b>.", sess.GuestName)}, nil
+		return Response{Text: fmt.Sprintf("Сообщение отправлено гостю <b>%s</b>.", html.EscapeString(sess.GuestName))}, nil
 	}
 
 	switch {
@@ -61,7 +63,7 @@ func (f *MainFlow) HandleOwnerMessage(ctx context.Context, text string, replyToM
 		var sb strings.Builder
 		sb.WriteString("<b>Активные сессии Авито:</b>\n")
 		for _, s := range sessions {
-			sb.WriteString(fmt.Sprintf("• <b>%s</b> — статус: <code>%s</code> (чат: <code>%s</code>)\n", s.GuestName, s.State, s.ChatID))
+			sb.WriteString(fmt.Sprintf("• <b>%s</b> — статус: <code>%s</code> (чат: <code>%s</code>)\n", html.EscapeString(s.GuestName), html.EscapeString(s.State), html.EscapeString(s.ChatID)))
 		}
 		return Response{Text: sb.String()}, nil
 
@@ -72,15 +74,15 @@ func (f *MainFlow) HandleOwnerMessage(ctx context.Context, text string, replyToM
 		sb.WriteString("<b>Активные PIN-коды:</b>\n")
 		count := 0
 		for _, s := range sessions {
-			if s.ActivePIN != "" {
+			if s.ActivePIN != "" && (s.CheckOutAt.IsZero() || s.CheckOutAt.After(time.Now())) {
 				count++
-				sb.WriteString(fmt.Sprintf("• [Авито] <b>%s</b>: <code>%s</code>\n", s.GuestName, s.ActivePIN))
+				sb.WriteString(fmt.Sprintf("• [Авито] <b>%s</b>: <code>%s</code>\n", html.EscapeString(s.GuestName), html.EscapeString(s.ActivePIN)))
 			}
 		}
 		for _, m := range manuals {
 			count++
 			sb.WriteString(fmt.Sprintf("• [Личный] <b>%s</b>: <code>%s</code> (%s — %s)\n",
-				m.Label, m.PIN, m.EffectiveTime.Format("02.01 15:04"), m.InvalidTime.Format("02.01 15:04")))
+				html.EscapeString(m.Label), html.EscapeString(m.PIN), m.EffectiveTime.Format("02.01 15:04"), m.InvalidTime.Format("02.01 15:04")))
 		}
 		if count == 0 {
 			return Response{Text: "Активных PIN-кодов сейчас нет."}, nil
@@ -100,8 +102,8 @@ func (f *MainFlow) HandleOwnerMessage(ctx context.Context, text string, replyToM
 			msg := fmt.Sprintf(
 				"<b>Временный PIN-код создан (%s)</b>\nМетка: <b>%s</b>\nКод: <code>%s</code>\nДействует: %s — %s (МСК)",
 				pin.Mode,
-				pin.Label,
-				pin.PIN,
+				html.EscapeString(pin.Label),
+				html.EscapeString(pin.PIN),
 				pin.EffectiveTime.Format("02.01.2006 15:04"),
 				pin.InvalidTime.Format("02.01.2006 15:04"),
 			)
@@ -120,6 +122,13 @@ func (f *MainFlow) HandleCallback(ctx context.Context, data string, msgID int) (
 			return Response{}, err
 		}
 		return Response{Text: "Отправлено подтверждение и напоминание об оплате на Авито.", EditMessageId: msgID}, nil
+
+	case strings.HasPrefix(data, PrefixReject):
+		chatID := strings.TrimPrefix(data, PrefixReject)
+		if err := f.bookingService.RejectBooking(ctx, chatID); err != nil {
+			return Response{}, err
+		}
+		return Response{Text: "Заявка отклонена, гостю отправлен ответ.", EditMessageId: msgID}, nil
 
 	case strings.HasPrefix(data, PrefixPayment):
 		chatID := strings.TrimPrefix(data, PrefixPayment)

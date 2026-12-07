@@ -28,6 +28,11 @@ func TestGetChatsAndSendMessage(t *testing.T) {
 					StatusCode: http.StatusOK,
 					Body:       io.NopCloser(strings.NewReader(payload)),
 				}, nil
+			case strings.HasSuffix(r.URL.Path, "/messages/"):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"messages":[{"id":"m-1","author_id":2,"direction":"in","type":"text","created":1796000000,"content":{"text":"Здравствуйте!"}}]}`)),
+				}, nil
 			case strings.HasSuffix(r.URL.Path, "/messages"):
 				b, _ := io.ReadAll(r.Body)
 				sentBody = string(b)

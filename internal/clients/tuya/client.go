@@ -28,7 +28,6 @@ type Client struct {
 	clientID     string
 	clientSecret string
 	deviceID     string
-	passwordMode string // "online" | "offline"
 	httpClient   *http.Client
 
 	mu          sync.Mutex
@@ -39,22 +38,18 @@ type Client struct {
 type TempPasswordResult struct {
 	PasswordID int64
 	PIN        string // Цифры без '#', для ввода на замке добавляется '#'
-	Mode       string // "online" | "offline"
+	Mode       string // always "online"
 }
 
-func NewClient(baseURL, clientID, clientSecret, deviceID, passwordMode string, httpClient *http.Client) *Client {
+func NewClient(baseURL, clientID, clientSecret, deviceID string, httpClient *http.Client) *Client {
 	if baseURL == "" {
 		baseURL = "https://openapi.tuyaeu.com"
-	}
-	if passwordMode != "offline" {
-		passwordMode = "online"
 	}
 	return &Client{
 		baseURL:      strings.TrimRight(baseURL, "/"),
 		clientID:     clientID,
 		clientSecret: clientSecret,
 		deviceID:     deviceID,
-		passwordMode: passwordMode,
 		httpClient:   httpClient,
 	}
 }
@@ -64,7 +59,7 @@ func (c *Client) Enabled() bool {
 }
 
 func (c *Client) Mode() string {
-	return c.passwordMode
+	return "online"
 }
 
 // GenerateRandomPIN генерирует криптостойкий 7-значный числовой PIN-код.
@@ -76,11 +71,8 @@ func GenerateRandomPIN() (string, error) {
 	return fmt.Sprintf("%07d", 1000000+n.Int64()), nil
 }
 
-// CreateTempPassword создаёт временный PIN-код в режиме online или offline согласно конфигу.
+// CreateTempPassword создаёт временный online PIN-код через Tuya Cloud.
 func (c *Client) CreateTempPassword(ctx context.Context, label string, effectiveTime, invalidTime time.Time) (TempPasswordResult, error) {
-	if c.passwordMode == "offline" {
-		return c.createOfflineTempPassword(ctx, label, effectiveTime, invalidTime)
-	}
 	return c.createOnlineTempPassword(ctx, label, effectiveTime, invalidTime)
 }
 
@@ -138,41 +130,6 @@ func (c *Client) createOnlineTempPassword(ctx context.Context, label string, eff
 		PasswordID: resp.Result.ID,
 		PIN:        pin,
 		Mode:       "online",
-	}, nil
-}
-
-func (c *Client) createOfflineTempPassword(ctx context.Context, label string, effectiveTime, invalidTime time.Time) (TempPasswordResult, error) {
-	name := strings.TrimSpace(label)
-	if name == "" {
-		name = "Guest"
-	}
-	payload := map[string]any{
-		"name":           name,
-		"effective_time": effectiveTime.Unix(),
-		"invalid_time":   invalidTime.Unix(),
-		"type":           "0", // 0 = многоразовый на период действия
-	}
-
-	path := fmt.Sprintf("/v1.0/devices/%s/door-lock/offline-temp-password", c.deviceID)
-	var resp struct {
-		Success bool   `json:"success"`
-		Msg     string `json:"msg"`
-		Result  struct {
-			OfflineTempPassword string `json:"offline_temp_password"`
-			ID                  int64  `json:"id"`
-		} `json:"result"`
-	}
-	if err := c.doSignedJSON(ctx, http.MethodPost, path, payload, &resp); err != nil {
-		return TempPasswordResult{}, err
-	}
-	if !resp.Success || resp.Result.OfflineTempPassword == "" {
-		return TempPasswordResult{}, fmt.Errorf("tuya create offline temp password failed: %s", resp.Msg)
-	}
-
-	return TempPasswordResult{
-		PasswordID: resp.Result.ID,
-		PIN:        resp.Result.OfflineTempPassword,
-		Mode:       "offline",
 	}, nil
 }
 

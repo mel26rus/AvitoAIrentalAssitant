@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"html"
 	"log/slog"
 
 	"avito-ai-host/internal/flow"
@@ -80,7 +81,7 @@ func (h *Handler) handleMessage(ctx context.Context, msg *tgbotapi.Message) {
 	resp, err := h.flow.HandleOwnerMessage(ctx, msg.Text, replyToID)
 	if err != nil {
 		slog.Error("Handler.handleMessage", "error", err)
-		resp.Text = fmt.Sprintf("Ошибка: %v", err)
+		resp.Text = fmt.Sprintf("Ошибка: %s", html.EscapeString(err.Error()))
 	}
 	h.sendResponse(msg.Chat.ID, resp)
 }
@@ -94,7 +95,7 @@ func (h *Handler) handleCallback(ctx context.Context, cb *tgbotapi.CallbackQuery
 	resp, err := h.flow.HandleCallback(ctx, cb.Data, cb.Message.MessageID)
 	if err != nil {
 		slog.Error("Handler.handleCallback", "error", err)
-		resp.Text = fmt.Sprintf("Ошибка: %v", err)
+		resp.Text = fmt.Sprintf("Ошибка: %s", html.EscapeString(err.Error()))
 	}
 	h.sendResponse(cb.Message.Chat.ID, resp)
 }

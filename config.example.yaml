@@ -26,7 +26,7 @@ tuya:
   client_id: ""                          # Или env TUYA_CLIENT_ID
   client_secret: ""                      # Или env TUYA_CLIENT_SECRET
   device_id: ""                          # Или env TUYA_DEVICE_ID
-  password_mode: "online"                # online (/temp-password) | offline (/offline-temp-password)
+  password_mode: "online"                # Приложение выдаёт только online PIN-коды
   auto_issue: false                      # false: только по кнопке в TG (true на будущее)
   use_proxy: false                       # true: пустить Tuya через BOT_PROXY
 

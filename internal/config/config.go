@@ -41,7 +41,7 @@ type TuyaConfig struct {
 	ClientID     string `yaml:"client_id"`
 	ClientSecret string `yaml:"client_secret"`
 	DeviceID     string `yaml:"device_id"`
-	PasswordMode string `yaml:"password_mode"` // "online" | "offline"
+	PasswordMode string `yaml:"password_mode"` // legacy config field; issuance is always online
 	AutoIssue    bool   `yaml:"auto_issue"`    // false: только по кнопке владельца
 	UseProxy     bool   `yaml:"use_proxy"`
 }
@@ -144,16 +144,29 @@ func defaultConfig() *AppConfig {
 			DedupTTL:  "168h",
 		},
 		Apartment: ApartmentConfig{
-			Title:         "1-к. квартира, 36 м², 1 кровать",
-			DepositRub:    1000,
-			MinAge:        23,
-			MaxAdults:     2,
-			MaxChildren:   1,
-			CheckIn:       "14:00",
-			CheckOut:      "12:00",
-			SameDayCutoff: "20:00",
-			PetsAllowed:   true,
-			SmokingPolicy: "В квартире строго запрещено, можно только на балконе",
+			Title:          "1-к. квартира, 36 м², 1 кровать",
+			Address:        "[Укажите точный адрес]",
+			IntercomCode:   "[Укажите код домофона]",
+			PaymentDetails: "[Укажите реквизиты для оплаты]",
+			DepositRub:     1000,
+			MinAge:         23,
+			MaxAdults:      2,
+			MaxChildren:    1,
+			CheckIn:        "14:00",
+			CheckOut:       "12:00",
+			SameDayCutoff:  "20:00",
+			PetsAllowed:    true,
+			SmokingPolicy:  "В квартире строго запрещено, можно только на балконе",
+			PartiesAllowed: false,
+			ReportingDocs:  false,
+		},
+		Templates: TemplatesConfig{
+			BeforeAccept:         "Здравствуйте! Спасибо за интерес к нашей квартире. Заезд с 14:00, выезд до 12:00, заселение бесконтактное. Для согласования, пожалуйста, напишите ФИО, возраст и время заезда.",
+			AfterAccept:          "Заявку принял. Пожалуйста, оплатите бронирование на Авито, после этого сможем продолжить общение.",
+			AfterAvitoPayment:    "Спасибо за оплату на Авито! Пожалуйста, пришлите фото разворота паспорта (можно закрыть часть данных) и переведите остаток оплаты + залог {{.DepositRub}} ₽ по реквизитам:\n{{.PaymentDetails}}\nПосле перевода пришлите чек.",
+			CheckinWithPIN:       "Всё готово к заселению!\nАдрес: {{.Address}}\nКод домофона: {{.IntercomCode}}\nВаш PIN-код: {{.PIN}}\nКод действует с {{.CheckIn}} дня заезда до {{.CheckOut}} дня выезда. При выезде оставьте ключи внутри квартиры и захлопните дверь.",
+			DepositRefundRequest: "Добрый день. Напишите, куда вернуть залог: номер телефона и банк.",
+			ReviewRequest:        "Спасибо Вам, хорошего дня. Если не сложно, напишите честный отзыв.",
 		},
 	}
 }
@@ -163,9 +176,15 @@ func Load(fileName string) (*AppConfig, error) {
 
 	data, err := os.ReadFile(configFile)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("read config %s: %w", configFile, err)
+		}
 		defCfg := defaultConfig()
-		_ = Save(configFile, defCfg)
-		return defCfg, fmt.Errorf("read config %s (created default): %w", configFile, err)
+		if saveErr := Save(configFile, defCfg); saveErr != nil {
+			return nil, fmt.Errorf("create default config %s: %w", configFile, saveErr)
+		}
+		applyEnvOverrides(defCfg)
+		return defCfg, nil
 	}
 
 	cfg := defaultConfig()

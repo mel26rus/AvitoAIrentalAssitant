@@ -5,16 +5,11 @@ import (
 	"path/filepath"
 )
 
-// BaseDir возвращает рабочую директорию, если там найден configFile, иначе папку бинарника.
+// BaseDir возвращает папку исполняемого файла. Конфигурация и относительные
+// пути приложения разрешаются относительно этой папки.
 func BaseDir(configFile string) string {
 	if filepath.IsAbs(configFile) {
 		return filepath.Dir(configFile)
-	}
-
-	if wd, err := os.Getwd(); err == nil {
-		if _, err := os.Stat(filepath.Join(wd, configFile)); err == nil {
-			return wd
-		}
 	}
 
 	exe, err := os.Executable()

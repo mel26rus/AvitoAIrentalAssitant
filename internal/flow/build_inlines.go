@@ -8,6 +8,7 @@ import (
 
 const (
 	PrefixApprove      = "booking:approve:"
+	PrefixReject       = "booking:reject:"
 	PrefixPayment      = "booking:payment:"
 	PrefixIssuePIN     = "booking:issuepin:"
 	PrefixRevokePIN    = "booking:revokepin:"
@@ -20,6 +21,7 @@ func BuildApprovalInline(chatID string) *tgbotapi.InlineKeyboardMarkup {
 	ikb := tgbotapi.NewInlineKeyboardMarkup(
 		tgbotapi.NewInlineKeyboardRow(
 			tgbotapi.NewInlineKeyboardButtonData("Принять (напомнить оплату)", fmt.Sprintf("%s%s", PrefixApprove, chatID)),
+			tgbotapi.NewInlineKeyboardButtonData("Отклонить заявку", fmt.Sprintf("%s%s", PrefixReject, chatID)),
 		),
 		tgbotapi.NewInlineKeyboardRow(
 			tgbotapi.NewInlineKeyboardButtonData("Выслать реквизиты + залог", fmt.Sprintf("%s%s", PrefixPayment, chatID)),

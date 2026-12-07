@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"strings"
 	"text/template"
@@ -18,10 +19,11 @@ import (
 )
 
 var (
-	ErrSessionNotFound = errors.New("booking session not found")
-	ErrEmptyPIN        = errors.New("empty pin code")
-	ErrLockNotEnabled  = errors.New("tuya smart lock is not configured")
-	ErrNoActivePIN     = errors.New("no active tuya pin for this booking")
+	ErrSessionNotFound  = errors.New("booking session not found")
+	ErrEmptyPIN         = errors.New("empty pin code")
+	ErrLockNotEnabled   = errors.New("tuya smart lock is not configured")
+	ErrNoActivePIN      = errors.New("no active tuya pin for this booking")
+	ErrOfflinePINRevoke = errors.New("legacy offline PIN cannot be revoked remotely; it remains valid until its expiration")
 )
 
 type SessionStore interface {
@@ -94,24 +96,40 @@ func (s *BookingService) PollAndProcess(ctx context.Context) error {
 	}
 
 	for _, ch := range chats {
-		if ch.LastMessage == nil {
+		messages := ch.Messages
+		if len(messages) == 0 && ch.LastMessage != nil {
+			messages = []model.AvitoMessage{*ch.LastMessage}
+		}
+		if len(messages) == 0 {
 			continue
 		}
-		msg := *ch.LastMessage
-		// Игнорируем собственные исходящие сообщения владельца
-		if msg.AuthorID == s.cfg.Avito.UserID || msg.Direction == "out" {
-			continue
+		start := len(messages) - 1
+		if sess, exists := s.store.GetSession(ch.ID); exists && sess.LastMessageID != "" {
+			for i := range messages {
+				if messages[i].ID == sess.LastMessageID {
+					start = i + 1
+					break
+				}
+			}
 		}
-		if s.store.IsProcessed(msg.ID) {
-			continue
-		}
-
-		if err := s.handleIncoming(ctx, ch, msg); err != nil {
-			slog.Error("handle incoming avito message", "chat_id", ch.ID, "msg_id", msg.ID, "error", err)
-			continue
-		}
-		if err := s.store.MarkProcessed(msg.ID); err != nil {
-			slog.Error("mark event processed", "msg_id", msg.ID, "error", err)
+		for i := start; i < len(messages); i++ {
+			msg := messages[i]
+			if msg.ID == "" || s.store.IsProcessed(msg.ID) {
+				continue
+			}
+			if msg.AuthorID == s.cfg.Avito.UserID || msg.Direction == "out" {
+				if err := s.store.MarkProcessed(msg.ID); err != nil {
+					slog.Error("mark own event processed", "msg_id", msg.ID, "error", err)
+				}
+				continue
+			}
+			if err := s.handleIncoming(ctx, ch, msg); err != nil {
+				slog.Error("handle incoming avito message", "chat_id", ch.ID, "msg_id", msg.ID, "error", err)
+				break
+			}
+			if err := s.store.MarkProcessed(msg.ID); err != nil {
+				slog.Error("mark event processed", "msg_id", msg.ID, "error", err)
+			}
 		}
 	}
 	return nil
@@ -127,17 +145,36 @@ func (s *BookingService) handleIncoming(ctx context.Context, ch model.AvitoChat,
 		}
 	}
 	sess.LastMessageID = msg.ID
+	if sess.State == userstate.StateWaitingDepositRefund {
+		return s.handleDepositRefund(ch, msg, sess)
+	}
+	if msg.Type == "image" {
+		sess.GuestRating = ch.GuestRating
+		sess.GuestReviewCount = ch.GuestReviewCount
+		sess.GuestRatingsKnown = ch.GuestRatingsKnown
+		sess.GuestHasRatings = ch.GuestRatingsKnown && (ch.GuestReviewCount > 0 || ch.GuestRating != "")
+		sess.State = userstate.StateWaitingPIN
+		card := fmt.Sprintf("<b>Получено изображение от гостя</b>\nИмя гостя: <b>%s</b>\nОценка Авито: %s\nПодпись: %s\n\nПроверьте изображение и при необходимости подтвердите оплату перед выдачей PIN.",
+			html.EscapeString(sess.GuestName), ratingSummary(ch), html.EscapeString(msg.Text))
+		if tgMsgID, err := s.notifier.NotifyOwner(ch.ID, card, true); err == nil && tgMsgID > 0 {
+			sess.OwnerMessageID = tgMsgID
+			_ = s.store.BindTelegramMessage(tgMsgID, ch.ID)
+		}
+		return s.store.UpsertSession(sess)
+	}
 
 	// Первое касание: отправляем приветственный шаблон и уведомляем владельца
 	if sess.State == userstate.StateNew {
+		sess.GuestRating = ch.GuestRating
+		sess.GuestReviewCount = ch.GuestReviewCount
+		sess.GuestRatingsKnown = ch.GuestRatingsKnown
+		sess.GuestHasRatings = ch.GuestRatingsKnown && (ch.GuestReviewCount > 0 || ch.GuestRating != "")
 		if err := s.sendAvitoText(ctx, ch.ID, s.cfg.Templates.BeforeAccept); err != nil {
 			return err
 		}
 		sess.State = userstate.StateWaitingGuestData
-		card := fmt.Sprintf(
-			"<b>Новая заявка / сообщение на Авито</b>\nГость: <b>%s</b>\nТекст: %s\n\n<i>Отправлен первый шаблон с вопросами.</i>",
-			ch.GuestName, msg.Text,
-		)
+		card := fmt.Sprintf("<b>Новая заявка / сообщение на Авито</b>\nГость: <b>%s</b>\nОценка Авито: %s\nТекст: %s\n\n<i>Отправлен первый шаблон с вопросами.</i>",
+			html.EscapeString(ch.GuestName), ratingSummary(ch), html.EscapeString(msg.Text))
 		if tgMsgID, err := s.notifier.NotifyOwner(ch.ID, card, true); err == nil && tgMsgID > 0 {
 			sess.OwnerMessageID = tgMsgID
 			_ = s.store.BindTelegramMessage(tgMsgID, ch.ID)
@@ -154,6 +191,12 @@ func (s *BookingService) handleIncoming(ctx context.Context, ch model.AvitoChat,
 	if decision.GuestName != "" {
 		sess.GuestName = decision.GuestName
 	}
+	if ch.GuestRatingsKnown {
+		sess.GuestRating = ch.GuestRating
+		sess.GuestReviewCount = ch.GuestReviewCount
+		sess.GuestRatingsKnown = true
+		sess.GuestHasRatings = ch.GuestReviewCount > 0 || ch.GuestRating != ""
+	}
 	if decision.Age > 0 {
 		sess.GuestAge = decision.Age
 	}
@@ -162,11 +205,11 @@ func (s *BookingService) handleIncoming(ctx context.Context, ch model.AvitoChat,
 	}
 
 	// Сценарий: гость прислал чек об оплате -> уведомляем владельца и ждём PIN-код
-	if decision.IsPaymentReceipt || msg.Type == "image" {
+	if decision.IsPaymentReceipt {
 		sess.State = userstate.StateWaitingPIN
 		card := fmt.Sprintf(
-			"<b>Получен чек / фото от гостя</b>\nИмя гостя: <b>%s</b>\nСообщение: %s\n\nПроверьте банк и нажмите <b>«Выдать PIN через Tuya»</b> (или ответьте на это сообщение вручную PIN-кодом, например <code>1234567#</code>).",
-			sess.GuestName, msg.Text,
+			"<b>Получен чек / фото от гостя</b>\nИмя гостя: <b>%s</b>\nОценка Авито: %s\nСообщение: %s\n\nПроверьте банк и нажмите <b>«Выдать PIN через Tuya»</b> (или ответьте на это сообщение вручную PIN-кодом, например <code>1234567#</code>).",
+			html.EscapeString(sess.GuestName), ratingSummary(ch), html.EscapeString(msg.Text),
 		)
 		if tgMsgID, err := s.notifier.NotifyOwner(ch.ID, card, true); err == nil && tgMsgID > 0 {
 			sess.OwnerMessageID = tgMsgID
@@ -176,15 +219,15 @@ func (s *BookingService) handleIncoming(ctx context.Context, ch model.AvitoChat,
 	}
 
 	// Сценарий: красные флаги -> эскалация владельцу с кнопками
-	if decision.HasRedFlags || !sess.GuestHasRatings {
+	if decision.HasRedFlags || (sess.GuestRatingsKnown && !sess.GuestHasRatings) {
 		sess.State = userstate.StateWaitingOwnerApproval
 		reason := decision.RedFlagReason
-		if reason == "" && !sess.GuestHasRatings {
+		if reason == "" && sess.GuestRatingsKnown && !sess.GuestHasRatings {
 			reason = "У клиента не подтверждено наличие оценок на Авито"
 		}
 		card := fmt.Sprintf(
-			"<b>Требуется ваше решение</b>\nГость: <b>%s</b> (возраст: %d, заезд: %s)\nПричина: %s\nТекст гостя: %s\n\nЧерновик ответа:\n<code>%s</code>",
-			sess.GuestName, sess.GuestAge, sess.ArrivalTime, reason, msg.Text, decision.SuggestedReply,
+			"<b>Требуется ваше решение</b>\nГость: <b>%s</b> (возраст: %d, заезд: %s)\nОценка Авито: %s\nПричина: %s\nТекст гостя: %s\n\nЧерновик ответа:\n<code>%s</code>",
+			html.EscapeString(sess.GuestName), sess.GuestAge, html.EscapeString(sess.ArrivalTime), ratingSummary(ch), html.EscapeString(reason), html.EscapeString(msg.Text), html.EscapeString(decision.SuggestedReply),
 		)
 		if tgMsgID, err := s.notifier.NotifyOwner(ch.ID, card, true); err == nil && tgMsgID > 0 {
 			sess.OwnerMessageID = tgMsgID
@@ -199,6 +242,15 @@ func (s *BookingService) handleIncoming(ctx context.Context, ch model.AvitoChat,
 			return err
 		}
 	}
+	return s.store.UpsertSession(sess)
+}
+
+func (s *BookingService) handleDepositRefund(ch model.AvitoChat, msg model.AvitoMessage, sess model.Session) error {
+	card := fmt.Sprintf("<b>Реквизиты для возврата залога</b>\nГость: <b>%s</b>\nДанные: %s", html.EscapeString(sess.GuestName), html.EscapeString(msg.Text))
+	if tgMsgID, err := s.notifier.NotifyOwner(ch.ID, card, false); err == nil && tgMsgID > 0 {
+		_ = s.store.BindTelegramMessage(tgMsgID, ch.ID)
+	}
+	sess.State = userstate.StateClosed
 	return s.store.UpsertSession(sess)
 }
 
@@ -235,7 +287,6 @@ func (s *BookingService) SendPINToGuest(ctx context.Context, chatID, pin string)
 	sess.State = userstate.StateCheckedIn
 	return s.store.UpsertSession(sess)
 }
-
 
 // IssueAutoPIN создаёт временный 7-значный PIN через Tuya Cloud API и отправляет инструкцию гостю.
 func (s *BookingService) IssueAutoPIN(ctx context.Context, chatID string) (string, error) {
@@ -276,7 +327,10 @@ func (s *BookingService) IssueAutoPIN(ctx context.Context, chatID string) (strin
 
 	pinWithHash := res.PIN + "#"
 	sess.TuyaPasswordID = res.PasswordID
+	sess.TuyaPasswordMode = res.Mode
 	sess.ActivePIN = pinWithHash
+	sess.CheckInAt = effective
+	sess.CheckOutAt = invalid
 	if err := s.store.UpsertSession(sess); err != nil {
 		return "", err
 	}
@@ -299,6 +353,9 @@ func (s *BookingService) RevokePIN(ctx context.Context, chatID string) error {
 	if sess.TuyaPasswordID == 0 {
 		return ErrNoActivePIN
 	}
+	if sess.TuyaPasswordMode == "offline" || (sess.TuyaPasswordMode == "" && s.cfg.Tuya.PasswordMode == "offline") {
+		return ErrOfflinePINRevoke
+	}
 	if !s.cfg.Avito.DryRun {
 		if err := s.lock.DeleteTempPassword(ctx, sess.TuyaPasswordID); err != nil {
 			return fmt.Errorf("tuya delete temp password: %w", err)
@@ -320,6 +377,19 @@ func (s *BookingService) ApproveBooking(ctx context.Context, chatID string) erro
 		return err
 	}
 	sess.State = userstate.StateWaitingPayment
+	return s.store.UpsertSession(sess)
+}
+
+// RejectBooking закрывает заявку и сообщает гостю об отказе.
+func (s *BookingService) RejectBooking(ctx context.Context, chatID string) error {
+	sess, ok := s.store.GetSession(chatID)
+	if !ok {
+		return ErrSessionNotFound
+	}
+	if err := s.sendAvitoText(ctx, chatID, "Спасибо за обращение. К сожалению, мы не сможем принять вашу заявку."); err != nil {
+		return err
+	}
+	sess.State = userstate.StateClosed
 	return s.store.UpsertSession(sess)
 }
 
@@ -413,6 +483,19 @@ func renderTemplate(tplText string, data map[string]any) (string, error) {
 	return buf.String(), nil
 }
 
+func ratingSummary(ch model.AvitoChat) string {
+	if !ch.GuestRatingsKnown {
+		return "не указана"
+	}
+	if ch.GuestRating == "" {
+		return fmt.Sprintf("отзывов: %d", ch.GuestReviewCount)
+	}
+	if ch.GuestReviewCount > 0 {
+		return fmt.Sprintf("%s (%d отзывов)", html.EscapeString(ch.GuestRating), ch.GuestReviewCount)
+	}
+	return html.EscapeString(ch.GuestRating)
+}
+
 // IssueManualPIN разбирает свободный запрос владельца ("выдай ключ на завтра с 12:00 до 12:00...") и создаёт PIN в Tuya.
 func (s *BookingService) IssueManualPIN(ctx context.Context, text string) (model.ManualPIN, string, error) {
 	moscowLoc, err := time.LoadLocation("Europe/Moscow")
@@ -485,6 +568,9 @@ func (s *BookingService) RevokeManualPIN(ctx context.Context, manualID string) e
 	pin, ok := s.store.GetManualPIN(manualID)
 	if !ok {
 		return ErrNoActivePIN
+	}
+	if pin.PasswordID != 0 && s.lock != nil && s.lock.Enabled() && !s.cfg.Avito.DryRun && pin.Mode == "offline" {
+		return ErrOfflinePINRevoke
 	}
 	if pin.PasswordID != 0 && s.lock != nil && s.lock.Enabled() && !s.cfg.Avito.DryRun && pin.Mode == "online" {
 		if err := s.lock.DeleteTempPassword(ctx, pin.PasswordID); err != nil {

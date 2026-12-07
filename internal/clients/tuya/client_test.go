@@ -30,7 +30,7 @@ func TestAESECBRoundTrip(t *testing.T) {
 	}
 }
 
-func TestOnlineAndOfflineTempPassword(t *testing.T) {
+func TestOnlineTempPassword(t *testing.T) {
 	secret := "0123456789abcdef0123456789abcdef"
 	encTicketKey, err := encryptAESECBHex([]byte("1234567890abcdef"), []byte(secret))
 	if err != nil {
@@ -46,8 +46,6 @@ func TestOnlineAndOfflineTempPassword(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":{"ticket_id":"tkt-1","ticket_key":"` + encTicketKey + `"}}`))}, nil
 			case strings.HasSuffix(r.URL.Path, "/temp-password"):
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":{"id":98765}}`))}, nil
-			case strings.HasSuffix(r.URL.Path, "/offline-temp-password"):
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":{"id":555,"offline_temp_password":"7654321"}}`))}, nil
 			case strings.Contains(r.URL.Path, "/temp-passwords/98765") && r.Method == http.MethodDelete:
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"result":true}`))}, nil
 			default:
@@ -57,18 +55,12 @@ func TestOnlineAndOfflineTempPassword(t *testing.T) {
 	}
 
 	now := time.Now()
-	online := NewClient("https://openapi.tuyaeu.com", "cid", secret, "dev-1", "online", httpClient)
+	online := NewClient("https://openapi.tuyaeu.com", "cid", secret, "dev-1", httpClient)
 	res, err := online.CreateTempPassword(context.Background(), "Маргарита", now, now.Add(24*time.Hour))
 	if err != nil || res.PasswordID != 98765 || len(res.PIN) != 7 || res.Mode != "online" {
 		t.Fatalf("online failed: %+v, err=%v", res, err)
 	}
 	if err := online.DeleteTempPassword(context.Background(), res.PasswordID); err != nil {
 		t.Fatalf("delete failed: %v", err)
-	}
-
-	offline := NewClient("https://openapi.tuyaeu.com", "cid", secret, "dev-1", "offline", httpClient)
-	offRes, err := offline.CreateTempPassword(context.Background(), "Сантехник", now, now.Add(3*time.Hour))
-	if err != nil || offRes.PIN != "7654321" || offRes.Mode != "offline" {
-		t.Fatalf("offline failed: %+v, err=%v", offRes, err)
 	}
 }
